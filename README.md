@@ -38,7 +38,7 @@ python main.py sample_repos/inventory-app
 python main.py sample_repos/inventory-app --single
 ```
 
-The folder is required. A relative path is resolved from the current directory, and a path that is not a folder stops the program before any API call. The first message is fixed in `main.py`: what the repository implements, with a citation for each main type and function. The process then waits at `>`.
+The folder is required, and it must be inside a git repository. A relative path is resolved from the current directory. A path that is not a folder, or not inside git, stops the program before any API call. The first message is fixed in `main.py`: what the repository implements, with a citation for each main type and function. The process then waits at `>`.
 
 - Type a question to continue. Earlier turns from this process stay in an in-memory SQLite session.
 - Press Enter on an empty line and the program asks you to type a question or `q`.
@@ -121,7 +121,7 @@ flowchart TD
 
 | Tool | What it does |
 | --- | --- |
-| `list_files` | Relative paths. Skips `__pycache__`, `.git`, `.venv`, and `.pytest_cache`. |
+| `list_files` | Relative paths of files git does not ignore. |
 | `read_file` | Numbered lines, optional 1-based range, at most 400 lines per call. |
 | `search_code` | Literal, case-sensitive search. At most 5 matches per file and 50 total. |
 | `run_tests` | `python -m pytest -q` in the current root. Timeout 30 seconds. A failing suite comes back as text. |
@@ -154,7 +154,7 @@ The edit tool writes only to the working copy. Python copies files onto the orig
 
 Other limits of the current program:
 
-- The tools see every file in the folder except `__pycache__`, `.git`, `.venv`, and `.pytest_cache`. That includes a `.env` file, whose contents would be sent to the model if it is read.
+- Files the project does not ignore in `.gitignore` are visible to the model. A project that does not ignore its own `.env` would send that file if it is read. The list is taken once, when the program starts. A file created while it is running appears after a restart.
 - `run_tests` runs pytest with this tool's own Python, so a project whose tests import packages that are not installed here fails on import.
 - The first message asks for an explanation. Only the investigator is unable to edit. The lead can still call the repairer, and `--single` has the edit tool.
 - The printed answer is plain text. Citations are requested, not checked.
@@ -183,4 +183,4 @@ Pushing a tag such as `v0.1.0` runs [`.github/workflows/release.yml`](.github/wo
 
 The tool can already inspect a folder you choose, investigate its failing tests, propose a fix on a working copy, and apply that fix after approval, either with the lead or with `--single`.
 
-Next: use the project's own `.gitignore` to decide which files the tools see, run the project's own test command, ship an installable package, and work on GitHub repositories.
+Next: run the project's own test command, ship an installable package, and work on GitHub repositories.

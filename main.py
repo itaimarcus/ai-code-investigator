@@ -9,6 +9,7 @@ from pathlib import Path
 from agents import Runner, SQLiteSession
 from dotenv import load_dotenv
 
+from investigator import repo
 from investigator.agent import build_agent, build_lead
 from investigator.metrics import collect_metrics
 from investigator.tools import (
@@ -43,6 +44,8 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     args.repo = args.repo.expanduser().resolve()
     if not args.repo.is_dir():
         parser.error(f"Not a folder: {args.repo}")
+    if not repo.is_git_repository(args.repo):
+        parser.error(f"Not a git repository: {args.repo}")
     return args
 
 
@@ -142,7 +145,11 @@ def main() -> None:
     model = require_env("OPENAI_MODEL")
 
     agent = choose_agent(model, single=args.single)
-    context = RepoContext(source_root=args.repo, workspace_root=args.repo)
+    context = RepoContext(
+        source_root=args.repo,
+        workspace_root=args.repo,
+        allowed_files=set(repo.list_files(args.repo)),
+    )
     session = SQLiteSession(args.repo.name)
 
     message: str | None = QUESTION

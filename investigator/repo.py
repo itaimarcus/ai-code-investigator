@@ -2,9 +2,11 @@ import difflib
 import shutil
 import subprocess
 import sys
+from collections.abc import Collection
 from pathlib import Path
 
-IGNORED_DIRS = {"__pycache__", ".git", ".venv", ".pytest_cache"}
+# Skipped only when copying a working tree. What the model may see is allowed_files.
+COPY_SKIP_DIRS = {".git", ".venv", "__pycache__", ".pytest_cache"}
 MAX_READ_LINES = 400
 MAX_MATCHES_PER_FILE = 5
 MAX_MATCHES_TOTAL = 50
@@ -16,35 +18,75 @@ class RepoAccessError(Exception):
     """The requested path is outside the repository, missing, ignored, or not a file."""
 
 
-def _is_ignored(relative: Path) -> bool:
-    return bool(IGNORED_DIRS.intersection(relative.parts))
+def is_git_repository(root: Path) -> bool:
+    """Return whether root is inside a git work tree.
+
+    A non-zero exit from git means no. A missing git program also means no.
+    """
+    try:
+        completed = subprocess.run(
+            ["git", "rev-parse", "--is-inside-work-tree"],
+            cwd=root,
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+    except FileNotFoundError:
+        return False
+    return completed.returncode == 0 and completed.stdout.strip() == "true"
 
 
 def list_files(root: Path) -> list[str]:
+    """Files git does not ignore, as paths relative to root.
+
+    Tracked files and new files that .gitignore does not exclude. Sorted.
+    """
+    try:
+        completed = subprocess.run(
+            ["git", "ls-files", "--cached", "--others", "--exclude-standard", "-z"],
+            cwd=root,
+            capture_output=True,
+            check=False,
+        )
+    except FileNotFoundError as exc:
+        raise RepoAccessError("git is not installed.") from exc
+    if completed.returncode != 0:
+        raise RepoAccessError(f"Not a git repository: {root}")
     files = []
-    for path in root.rglob("*"):
-        relative = path.relative_to(root)
-        if path.is_file() and not _is_ignored(relative):
-            files.append(relative.as_posix())
+    for raw in completed.stdout.split(b"\0"):
+        if not raw:
+            continue
+        relative = Path(raw.decode("utf-8", errors="surrogateescape")).as_posix()
+        if (root / relative).is_file():
+            files.append(relative)
     return sorted(files)
 
 
 def copy_tree(source: Path, dest: Path) -> None:
-    """Copy one repository tree. Skip the same ignored directory names as list_files."""
+    """Copy one repository tree. Skip COPY_SKIP_DIRS only.
+
+    A file the model cannot see, such as .env, is still copied, because tests
+    in the copy may need it.
+    """
     shutil.copytree(source, dest, ignore=_copy_ignore)
 
 
 def _copy_ignore(_directory: str, names: list[str]) -> set[str]:
-    return {name for name in names if name in IGNORED_DIRS}
+    return {name for name in names if name in COPY_SKIP_DIRS}
 
 
-def resolve_in_repo(root: Path, relative_path: str) -> Path:
+def resolve_in_repo(
+    root: Path, relative_path: str, allowed: Collection[str] | None = None
+) -> Path:
     root = root.resolve()
     requested = (root / relative_path).resolve()
     if not requested.is_relative_to(root):
         raise RepoAccessError(f"Path is outside the repository: {relative_path}")
-    if _is_ignored(Path(relative_path)) or _is_ignored(requested.relative_to(root)):
-        raise RepoAccessError(f"Path is in an ignored directory: {relative_path}")
+    relative = requested.relative_to(root).as_posix()
+    if allowed is not None and relative not in allowed:
+        raise RepoAccessError(
+            f"File not found: {relative_path}. Use list_files to see available files."
+        )
     if not requested.exists():
         raise RepoAccessError(
             f"File not found: {relative_path}. Use list_files to see available files."
@@ -59,8 +101,10 @@ def read_file(
     relative_path: str,
     start_line: int | None = None,
     end_line: int | None = None,
+    *,
+    allowed: Collection[str],
 ) -> str:
-    path = resolve_in_repo(root, relative_path)
+    path = resolve_in_repo(root, relative_path, allowed)
     try:
         lines = path.read_text(encoding="utf-8").splitlines()
     except UnicodeDecodeError as exc:
@@ -96,11 +140,16 @@ def read_file(
 
 
 def replace_in_file(
-    root: Path, relative_path: str, old_text: str, new_text: str
+    root: Path,
+    relative_path: str,
+    old_text: str,
+    new_text: str,
+    *,
+    allowed: Collection[str],
 ) -> str:
     if not old_text:
         raise RepoAccessError("old_text is empty.")
-    path = resolve_in_repo(root, relative_path)
+    path = resolve_in_repo(root, relative_path, allowed)
     try:
         content = path.read_text(encoding="utf-8")
     except UnicodeDecodeError as exc:
@@ -147,7 +196,7 @@ def delete_tree(path: Path) -> None:
     shutil.rmtree(path)
 
 
-def search_code(root: Path, query: str) -> str:
+def search_code(root: Path, query: str, files: Collection[str]) -> str:
     if not query:
         return "Query is empty."
 
@@ -156,7 +205,7 @@ def search_code(root: Path, query: str) -> str:
     skipped = 0
     hit_total_cap = False
 
-    for relative_path in list_files(root):
+    for relative_path in sorted(files):
         if len(matches) >= MAX_MATCHES_TOTAL:
             hit_total_cap = True
             break

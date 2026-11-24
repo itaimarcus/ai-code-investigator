@@ -15,6 +15,7 @@ class RepoContext:
     source_root: Path
     workspace_root: Path
     workspaces_parent: Path | None = None
+    allowed_files: set[str] = field(default_factory=set)
     replace_attempts: int = 0
     replaced_paths: set[str] = field(default_factory=set)
 
@@ -41,8 +42,8 @@ def ensure_workspace(context: RepoContext) -> Path:
 
 @function_tool
 def list_files(ctx: RunContextWrapper[RepoContext]) -> str:
-    """List all files in the repository, as paths relative to the repository root."""
-    return "\n".join(repo.list_files(ctx.context.workspace_root))
+    """List files git does not ignore, as paths relative to the repository root."""
+    return "\n".join(sorted(ctx.context.allowed_files))
 
 
 @function_tool
@@ -59,7 +60,13 @@ def read_file(
     from the start or through the end of the file.
     """
     try:
-        return repo.read_file(ctx.context.workspace_root, path, start_line, end_line)
+        return repo.read_file(
+            ctx.context.workspace_root,
+            path,
+            start_line,
+            end_line,
+            allowed=ctx.context.allowed_files,
+        )
     except repo.RepoAccessError as exc:
         return str(exc)
 
@@ -70,7 +77,9 @@ def search_code(ctx: RunContextWrapper[RepoContext], query: str) -> str:
 
     Returns matching lines as path:line: text.
     """
-    return repo.search_code(ctx.context.workspace_root, query)
+    return repo.search_code(
+        ctx.context.workspace_root, query, ctx.context.allowed_files
+    )
 
 
 def apply_replace(context: RepoContext, path: str, old_text: str, new_text: str) -> str:
@@ -83,7 +92,13 @@ def apply_replace(context: RepoContext, path: str, old_text: str, new_text: str)
     context.replace_attempts += 1
     ensure_workspace(context)
     try:
-        result = repo.replace_in_file(context.workspace_root, path, old_text, new_text)
+        result = repo.replace_in_file(
+            context.workspace_root,
+            path,
+            old_text,
+            new_text,
+            allowed=context.allowed_files,
+        )
     except repo.RepoAccessError as exc:
         return str(exc)
     context.replaced_paths.add(Path(path).as_posix())

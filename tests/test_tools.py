@@ -1,6 +1,5 @@
 from pathlib import Path
 
-from investigator import repo
 from investigator.tools import (
     MAX_REPLACE_ATTEMPTS,
     RepoContext,
@@ -25,6 +24,7 @@ def _context(source: Path, tmp_path: Path) -> RepoContext:
         source_root=source,
         workspace_root=source,
         workspaces_parent=tmp_path / "workspaces",
+        allowed_files={"README.md", "inventory/app.py"},
     )
 
 
@@ -47,7 +47,10 @@ def test_ensure_workspace_points_workspace_root_at_the_copy(tmp_path: Path) -> N
     assert context.source_root == source
     assert context.has_copy()
     assert dest.parent == parent
-    assert repo.list_files(context.workspace_root) == repo.list_files(source)
+    assert (dest / "inventory" / "app.py").read_text() == (
+        source / "inventory" / "app.py"
+    ).read_text()
+    assert (dest / "README.md").read_text() == (source / "README.md").read_text()
 
 
 def test_ensure_workspace_does_not_modify_source(tmp_path: Path) -> None:
@@ -56,7 +59,6 @@ def test_ensure_workspace_does_not_modify_source(tmp_path: Path) -> None:
     ensure_workspace(context)
     (context.workspace_root / "new.txt").write_text("edit\n")
     assert not (source / "new.txt").exists()
-    assert "new.txt" not in repo.list_files(source)
 
 
 def test_ensure_workspace_second_call_reuses_the_copy(tmp_path: Path) -> None:
