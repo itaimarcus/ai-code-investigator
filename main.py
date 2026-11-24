@@ -19,10 +19,6 @@ from investigator.tools import (
     start_run,
 )
 
-QUESTION = (
-    "What does this repository implement? "
-    "Name the main types and functions, and cite the file and lines where each is defined."
-)
 APPLIED_NOTE = "Applied these changes to the original project."
 DISCARDED_NOTE = "Discarded the working copy. The original project is unchanged."
 
@@ -152,7 +148,7 @@ def main() -> None:
     )
     session = SQLiteSession(args.repo.name)
 
-    message: str | None = QUESTION
+    message = read_next_message()
     while message is not None:
         run_turn(agent, context, session, message, model)
         message = read_next_message()

@@ -38,9 +38,9 @@ python main.py sample_repos/inventory-app
 python main.py sample_repos/inventory-app --single
 ```
 
-The folder is required, and it must be inside a git repository. A relative path is resolved from the current directory. A path that is not a folder, or not inside git, stops the program before any API call. The first message is fixed in `main.py`: what the repository implements, with a citation for each main type and function. The process then waits at `>`.
+The folder is required, and it must be inside a git repository. A relative path is resolved from the current directory. A path that is not a folder, or not inside git, stops the program before any API call. The program then waits at `>`. Nothing is sent to the model until you type a question.
 
-- Type a question to continue. Earlier turns from this process stay in an in-memory SQLite session.
+- Type a question. Earlier turns from this process stay in an in-memory SQLite session.
 - Press Enter on an empty line and the program asks you to type a question or `q`.
 - Type `q` or `quit` to exit. The session is discarded.
 
@@ -156,7 +156,7 @@ Other limits of the current program:
 
 - Files the project does not ignore in `.gitignore` are visible to the model. A project that does not ignore its own `.env` would send that file if it is read. The list is taken once, when the program starts. A file created while it is running appears after a restart.
 - `run_tests` runs pytest with this tool's own Python, so a project whose tests import packages that are not installed here fails on import.
-- The first message asks for an explanation. Only the investigator is unable to edit. The lead can still call the repairer, and `--single` has the edit tool.
+- Only the investigator is unable to edit. The lead can still call the repairer, and `--single` has the edit tool.
 - The printed answer is plain text. Citations are requested, not checked.
 - The conversation ends when the process exits.
 - `replace_in_file` cannot create a new file.
