@@ -1,3 +1,4 @@
+import sys
 from pathlib import Path
 
 import pytest
@@ -101,7 +102,7 @@ def test_search_code_caps_per_file_and_still_shows_later_file(
 def test_run_tests_returns_failure_text(tmp_path: Path) -> None:
     (tmp_path / "pytest.ini").write_text("[pytest]\n")
     (tmp_path / "test_sample.py").write_text("def test_fails():\n    assert False\n")
-    text = repo.run_tests(tmp_path)
+    text = repo.run_tests(tmp_path, [sys.executable, "-m", "pytest", "-q"])
     assert "assert False" in text
 
 

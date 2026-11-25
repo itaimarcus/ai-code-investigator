@@ -1,7 +1,6 @@
 import difflib
 import shutil
 import subprocess
-import sys
 from collections.abc import Collection
 from pathlib import Path
 
@@ -255,10 +254,10 @@ def search_code(root: Path, query: str, files: Collection[str]) -> str:
     return text
 
 
-def run_tests(root: Path) -> str:
+def run_tests(root: Path, command: list[str]) -> str:
     try:
         completed = subprocess.run(
-            [sys.executable, "-m", "pytest", "-q"],
+            command,
             cwd=root,
             capture_output=True,
             text=True,
@@ -268,10 +267,10 @@ def run_tests(root: Path) -> str:
     except subprocess.TimeoutExpired as exc:
         partial = _combine_stdio(exc.stdout, exc.stderr)
         return _clip_test_output(
-            f"{partial}\n[pytest timed out after {TEST_TIMEOUT_SECONDS} seconds]"
+            f"{partial}\n[the test command timed out after {TEST_TIMEOUT_SECONDS} seconds]"
         )
     except OSError as exc:
-        return f"Could not start pytest: {exc}"
+        return f"Could not start the test command: {exc}"
 
     text = _combine_stdio(completed.stdout, completed.stderr)
     if not text.strip():

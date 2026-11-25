@@ -7,7 +7,7 @@ You pass the folder to investigate on the command line. A small sample shop, `sa
 ## Key features
 
 - Investigates a repository with agents and tools this application controls: list files, read files, and search code.
-- Runs the project's pytest suite and uses that output in the investigation.
+- Runs the project's tests after you accept the command the agent found, and uses that output in the investigation.
 - Can modify files in a temporary working copy and rerun tests to validate changes. Each turn allows 8 `replace_in_file` calls, including calls that fail to match.
 - Shows a diff and copies those files onto the original only if you type `y`.
 - Runs as a lead agent with an investigator and a repairer, or as one agent with `--single`.
@@ -113,9 +113,9 @@ flowchart TD
 | Agent | Tools | Result |
 | --- | --- | --- |
 | Investigator | `list_files`, `read_file`, `search_code` | `InvestigationReport`: a summary and citations (`path`, `start_line`, `end_line`) |
-| Repairer | `read_file`, `run_tests`, `replace_in_file` | `RepairReport`: a summary, files it named, test counts, failed test names, and whether the last run passed |
+| Repairer | `read_file`, `propose_test_command`, `run_tests`, `replace_in_file` | `RepairReport`: a summary, files it named, test counts, failed test names, and whether the last run passed |
 | Lead | the two specialists only | Plain text. No required schema. |
-| `--single` | all five repository tools | Plain text. One agent, no lead. |
+| `--single` | the repository tools, including `propose_test_command` | Plain text. One agent, no lead. |
 
 `--single` is the same conversation with that one agent. Both modes exist to compare one agent that calls the repository tools directly with a lead that delegates to specialists. The printed metrics are what you compare.
 
@@ -124,7 +124,8 @@ flowchart TD
 | `list_files` | Relative paths of files git does not ignore. |
 | `read_file` | Numbered lines, optional 1-based range, at most 400 lines per call. |
 | `search_code` | Literal, case-sensitive search. At most 5 matches per file and 50 total. |
-| `run_tests` | `python -m pytest -q` in the current root. Timeout 30 seconds. A failing suite comes back as text. |
+| `propose_test_command` | Asks you `y` or `n` before any test command is stored. It does not run the command. |
+| `run_tests` | Runs the accepted command in the working copy. Timeout 30 seconds. A failing suite comes back as text. With no accepted command, it runs nothing. |
 | `replace_in_file` | Replaces one exact snippet in an existing file on the working copy. Zero matches, or more than one, returns an error and does not write. |
 
 A bad path is returned to the model as a string, and the turn continues. Python chooses the repository folder. The model does not receive it as an argument.
@@ -150,12 +151,12 @@ sample_repos/inventory-app/     # repository under investigation
 
 The edit tool writes only to the working copy. Python copies files onto the original only after you type `y`, and only for paths that `replace_in_file` actually changed. It then deletes the working copy. The repairer's own list of files is not what gets copied. If every replacement fails, the copy is still created and then deleted, with no approval prompt.
 
-`run_tests` still executes the project's pytest with your local permissions, so a test can have side effects that this approval step does not cover. Use it on a repository you trust. The working copy is not a sandbox.
+`run_tests` executes the accepted test command with your local permissions, so a test can have side effects that this approval step does not cover. Use it on a repository you trust. The working copy is not a sandbox.
 
 Other limits of the current program:
 
 - Files the project does not ignore in `.gitignore` are visible to the model. A project that does not ignore its own `.env` would send that file if it is read. The list is taken once, when the program starts. A file created while it is running appears after a restart.
-- `run_tests` runs pytest with this tool's own Python, so a project whose tests import packages that are not installed here fails on import.
+- Tests do not run until you accept a command. The agent looks for that command in the project and asks `y` or `n`. Python does not install the project's dependencies.
 - Only the investigator is unable to edit. The lead can still call the repairer, and `--single` has the edit tool.
 - The printed answer is plain text. Citations are requested, not checked.
 - The conversation ends when the process exits.
@@ -173,7 +174,7 @@ ruff format --check .
 pytest
 ```
 
-[Ruff](https://docs.astral.sh/ruff/) is the linter (`ruff check`) and the formatter (`ruff format`; run `ruff format .` to apply it). `pytest.ini` collects `tests/` only, and these tests do not call the model. The shop's own tests run from `sample_repos/inventory-app/`, or when the agent calls `run_tests`.
+[Ruff](https://docs.astral.sh/ruff/) is the linter (`ruff check`) and the formatter (`ruff format`; run `ruff format .` to apply it). `pytest.ini` collects `tests/` only, and these tests do not call the model. The shop's own tests run from `sample_repos/inventory-app/`. The agent runs them only after you accept a command.
 
 [`.github/workflows/ci.yml`](.github/workflows/ci.yml) runs those three commands on every push to `main` and every pull request into `main` (Python 3.12, no API key).
 

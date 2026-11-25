@@ -1,3 +1,4 @@
+import shlex
 import uuid
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -16,6 +17,8 @@ class RepoContext:
     workspace_root: Path
     workspaces_parent: Path | None = None
     allowed_files: set[str] = field(default_factory=set)
+    test_command: list[str] | None = None
+    accepted_test_note: str | None = None
     replace_attempts: int = 0
     replaced_paths: set[str] = field(default_factory=set)
 
@@ -160,11 +163,78 @@ def replace_in_file(
     return apply_replace(ctx.context, path, old_text, new_text)
 
 
+NO_TEST_COMMAND = (
+    "No test command has been accepted. "
+    "Do not call run_tests again until the user accepts one."
+)
+
+
+def resolve_test_command(source_root: Path, command: str) -> list[str] | str:
+    """Split a command into words. A relative program path is resolved under source_root.
+
+    Returns the word list, or an error string when the command is empty or the
+    program file is missing. A name with no slash, such as npm, is left unchanged.
+    """
+    argv = shlex.split(command)
+    if not argv:
+        return "The test command is empty."
+    program = argv[0]
+    if "/" in program:
+        path = Path(program)
+        if not path.is_absolute():
+            path = source_root / path
+        if not path.is_file():
+            return f"Test program not found: {program}"
+        argv[0] = str(path.resolve())
+    return argv
+
+
+def decide_test_command(context: RepoContext, command: str, answer: str) -> str:
+    """Store a command on y. Leave test_command as None on n. Does not run it."""
+    if answer == "n":
+        return (
+            "The user rejected this command. Do not run it. "
+            "Propose a different command, or stop."
+        )
+    resolved = resolve_test_command(context.source_root, command)
+    if isinstance(resolved, str):
+        return resolved
+    context.test_command = resolved
+    context.accepted_test_note = f"The accepted test command is: {command}"
+    return "The user accepted this command. You may call run_tests."
+
+
+def ask_test_command(command: str) -> str:
+    while True:
+        answer = input(f"Run tests with this command? {command}\ny/n\n").strip().lower()
+        if answer in {"y", "n"}:
+            return answer
+        print("Type y or n.")
+
+
+@function_tool
+def propose_test_command(ctx: RunContextWrapper[RepoContext], command: str) -> str:
+    """Propose the command that runs this repository's tests.
+
+    Pass one command, for example npm test. This does not run it. Python asks
+    the user y or n. Call this before run_tests. If a developer message already
+    states the accepted command, do not call this again.
+    """
+    return decide_test_command(ctx.context, command, ask_test_command(command))
+
+
 @function_tool
 def run_tests(ctx: RunContextWrapper[RepoContext]) -> str:
-    """Run the repository's pytest suite and return the printed output.
+    """Run the accepted test command and return the printed output.
 
-    Use this when tests are failing or when you need to see whether tests pass.
-    There is no path argument; tests always run in the repository root.
+    Do not call this until propose_test_command has returned that the user
+    accepted a command. There is no path argument. Tests run in the working copy.
     """
-    return repo.run_tests(ctx.context.workspace_root)
+    return run_accepted_tests(ctx.context)
+
+
+def run_accepted_tests(context: RepoContext) -> str:
+    """Run the stored command. Return a message and start nothing when it is missing."""
+    if context.test_command is None:
+        return NO_TEST_COMMAND
+    return repo.run_tests(context.workspace_root, context.test_command)

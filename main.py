@@ -32,7 +32,7 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         "--single",
         action="store_true",
         help=(
-            "Use one agent with all five repo tools instead of a lead "
+            "Use one agent with the repository tools instead of a lead "
             "that delegates to specialists."
         ),
     )
@@ -74,6 +74,19 @@ def approval_note(applied: bool) -> str:
     if applied:
         return APPLIED_NOTE
     return DISCARDED_NOTE
+
+
+def remember_test_command(context: RepoContext, session: SQLiteSession) -> None:
+    """Write the accepted test command into the session for later turns.
+
+    The tool already stored the command on RepoContext, so this turn can call
+    run_tests. Later turns see the sentence because it is in the session.
+    """
+    note = context.accepted_test_note
+    if not note:
+        return
+    asyncio.run(session.add_items([{"role": "developer", "content": note}]))
+    context.accepted_test_note = None
 
 
 def remember_approval(session: SQLiteSession, applied: bool) -> None:
@@ -131,6 +144,7 @@ def run_turn(
     print(json.dumps(asdict(metrics), indent=2))
 
     review_workspace(context, session)
+    remember_test_command(context, session)
 
 
 def main() -> None:
