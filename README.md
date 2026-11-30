@@ -186,10 +186,18 @@ pytest
 
 [`.github/workflows/ci.yml`](.github/workflows/ci.yml) runs those three commands on every push to `main` and every pull request into `main` (Python 3.12, no API key).
 
-Pushing a tag such as `v0.1.0` runs [`.github/workflows/release.yml`](.github/workflows/release.yml). It runs the same three checks on that commit and, if they pass, creates a GitHub Release for the tag with generated notes. GitHub attaches the source archives. No API key.
+Pushing a tag such as `v0.2.0` runs [`.github/workflows/release.yml`](.github/workflows/release.yml). The job runs the same three checks. If they pass, it builds a wheel and creates one GitHub Release for the tag. The wheel is attached to that page. GitHub itself also attaches zip and tar.gz archives of the source at that commit. No API key.
+
+This is continuous delivery to the repository's Release page, not to PyPI. PyPI would publish the package by name on the public index. Here the wheel stays on this repository's Release. After the tag is pushed and the page exists, install it into your own Python:
+
+```bash
+pip install https://github.com/itaimarcus/ai-code-investigator/releases/download/v0.2.0/investigate-0.2.0-py3-none-any.whl
+```
+
+`pip` writes the `investigate` command into the `bin` directory of the Python that ran it. The workflow does not change your `PATH`.
 
 ## Roadmap
 
 The tool can already inspect a folder you choose, investigate its failing tests, propose a fix on a working copy, and apply that fix after approval, either with the lead or with `--single`.
 
-Next: attach an installable wheel to a GitHub Release, then work on GitHub repositories.
+Next: work on GitHub repositories. Pushing a `v*` tag already builds a wheel and attaches it to a GitHub Release.
