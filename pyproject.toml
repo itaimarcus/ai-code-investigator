@@ -1,0 +1,31 @@
+[build-system]
+requires = ["setuptools>=61"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "investigate"
+version = "0.1.0"
+description = "Inspect a repository, explain failing tests, and try a fix with approval."
+readme = "README.md"
+requires-python = ">=3.12"
+dependencies = [
+    "openai-agents==0.24.0",
+    "pydantic>=2.14.2",
+    "python-dotenv>=1.2.4",
+]
+
+[project.optional-dependencies]
+dev = [
+    "pytest>=9.2.0",
+    "ruff==0.17.6",
+]
+
+[project.scripts]
+investigate = "investigator.cli:main"
+
+[tool.setuptools]
+packages = ["investigator"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["."]

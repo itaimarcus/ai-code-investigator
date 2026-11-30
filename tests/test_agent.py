@@ -9,13 +9,13 @@ from investigator.agent import (
     build_repairer,
     specialist_report_text,
 )
+from investigator.cli import choose_agent
 from investigator.report import (
     FileReference,
     InvestigationReport,
     RepairReport,
     RunCounts,
 )
-from main import choose_agent
 
 MODEL = "test-model"
 

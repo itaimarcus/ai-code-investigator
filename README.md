@@ -20,9 +20,11 @@ You pass the folder to investigate on the command line. A small sample shop, `sa
 ```bash
 python3.12 -m venv .venv
 source .venv/bin/activate
-python -m pip install -r requirements.txt
+python -m pip install -e ".[dev]"
 cp .env.example .env
 ```
+
+`pip install -e .` installs the command without pytest and Ruff. `".[dev]"` adds those two tools, which the checks below use.
 
 `.env` is git-ignored. Replace the placeholders:
 
@@ -31,12 +33,16 @@ OPENAI_API_KEY=your_api_key_here
 OPENAI_MODEL=gpt-6-luna
 ```
 
-If either name is missing, the process raises `RuntimeError` before any API call. The key stays in the environment. The model name is passed into the agent. Estimated cost is filled in only for `gpt-6-luna`, from the prices in `investigator/metrics.py`. Any other model still runs, and `estimated_cost_usd` is `null`.
+The program reads those two names from the process environment. A name that is still empty is filled from this project's `.env`, the file next to `main.py`. A name that is still empty after that is filled from `~/.config/investigate/.env`, or from `$XDG_CONFIG_HOME/investigate/.env` when `XDG_CONFIG_HOME` is set. A value already in the environment is kept. The repository you pass on the command line is not a place these settings are read from.
+
+If either name is still missing, the process raises `RuntimeError` before any API call. The key stays in the environment. The model name is passed into the agent. Estimated cost is filled in only for `gpt-6-luna`, from the prices in `investigator/metrics.py`. Any other model still runs, and `estimated_cost_usd` is `null`.
 
 ```bash
-python main.py sample_repos/inventory-app
-python main.py sample_repos/inventory-app --single
+investigate sample_repos/inventory-app
+investigate sample_repos/inventory-app --single
 ```
+
+`python main.py sample_repos/inventory-app` starts the same program. `investigate` is a file in `.venv/bin`, so the shell finds it in a terminal where this virtual environment is active.
 
 The folder is required, and it must be inside a git repository. A relative path is resolved from the current directory. A path that is not a folder, or not inside git, stops the program before any API call. The program then waits at `>`. Nothing is sent to the model until you type a question.
 
@@ -137,12 +143,14 @@ After each turn the program prints JSON metrics:
 - Token counts, `latency_seconds`, and `estimated_cost_usd`. The cost is an estimate from the token counts and the `gpt-6-luna` prices, not an invoice.
 
 ```text
-main.py                         # conversation, metrics, approval
+main.py                         # launches investigator.cli
+investigator/cli.py             # conversation, metrics, approval
 investigator/agent.py           # lead, investigator, repairer, single agent
 investigator/tools.py           # tools and workspace state
 investigator/repo.py            # disk and pytest
 investigator/report.py          # InvestigationReport, RepairReport
 investigator/metrics.py         # tokens, latency, estimated cost
+pyproject.toml                  # package, dependencies, pytest settings
 tests/                          # tests for this project
 sample_repos/inventory-app/     # repository under investigation
 ```
@@ -174,7 +182,7 @@ ruff format --check .
 pytest
 ```
 
-[Ruff](https://docs.astral.sh/ruff/) is the linter (`ruff check`) and the formatter (`ruff format`; run `ruff format .` to apply it). `pytest.ini` collects `tests/` only, and these tests do not call the model. The shop's own tests run from `sample_repos/inventory-app/`. The agent runs them only after you accept a command.
+[Ruff](https://docs.astral.sh/ruff/) is the linter (`ruff check`) and the formatter (`ruff format`; run `ruff format .` to apply it). `pyproject.toml` collects `tests/` only, and these tests do not call the model. The shop's own tests run from `sample_repos/inventory-app/` and keep that folder's `pytest.ini`. The agent runs them only after you accept a command.
 
 [`.github/workflows/ci.yml`](.github/workflows/ci.yml) runs those three commands on every push to `main` and every pull request into `main` (Python 3.12, no API key).
 
@@ -184,4 +192,4 @@ Pushing a tag such as `v0.1.0` runs [`.github/workflows/release.yml`](.github/wo
 
 The tool can already inspect a folder you choose, investigate its failing tests, propose a fix on a working copy, and apply that fix after approval, either with the lead or with `--single`.
 
-Next: run the project's own test command, ship an installable package, and work on GitHub repositories.
+Next: attach an installable wheel to a GitHub Release, then work on GitHub repositories.
