@@ -1,13 +1,19 @@
 from pathlib import Path
 
+import pytest
+
 from investigator import repo
 from investigator.tools import (
     MAX_REPLACE_ATTEMPTS,
+    NO_TEST_COMMAND,
     RepoContext,
     apply_replace,
+    decide_test_command,
     ensure_workspace,
     finish_workspace,
     proposed_changes_text,
+    resolve_test_command,
+    run_accepted_tests,
     start_run,
 )
 
@@ -25,6 +31,7 @@ def _context(source: Path, tmp_path: Path) -> RepoContext:
         source_root=source,
         workspace_root=source,
         workspaces_parent=tmp_path / "workspaces",
+        allowed_files={"README.md", "inventory/app.py"},
     )
 
 
@@ -47,7 +54,10 @@ def test_ensure_workspace_points_workspace_root_at_the_copy(tmp_path: Path) -> N
     assert context.source_root == source
     assert context.has_copy()
     assert dest.parent == parent
-    assert repo.list_files(context.workspace_root) == repo.list_files(source)
+    assert (dest / "inventory" / "app.py").read_text() == (
+        source / "inventory" / "app.py"
+    ).read_text()
+    assert (dest / "README.md").read_text() == (source / "README.md").read_text()
 
 
 def test_ensure_workspace_does_not_modify_source(tmp_path: Path) -> None:
@@ -56,7 +66,6 @@ def test_ensure_workspace_does_not_modify_source(tmp_path: Path) -> None:
     ensure_workspace(context)
     (context.workspace_root / "new.txt").write_text("edit\n")
     assert not (source / "new.txt").exists()
-    assert "new.txt" not in repo.list_files(source)
 
 
 def test_ensure_workspace_second_call_reuses_the_copy(tmp_path: Path) -> None:
@@ -185,3 +194,59 @@ def test_proposed_changes_text_includes_diff(tmp_path: Path) -> None:
     assert "inventory/app.py" in text
     assert "-x = 1" in text
     assert "+x = 2" in text
+
+
+def test_run_tests_without_a_command_does_not_start_a_process(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    context = _context(_mini_repo(tmp_path), tmp_path)
+
+    def explode(*_args: object, **_kwargs: object) -> str:
+        raise AssertionError("started a process")
+
+    monkeypatch.setattr(repo, "run_tests", explode)
+    assert run_accepted_tests(context) == NO_TEST_COMMAND
+
+
+def test_accepting_npm_stores_the_name(tmp_path: Path) -> None:
+    context = _context(_mini_repo(tmp_path), tmp_path)
+    text = decide_test_command(context, "npm test", "y")
+    assert text == "The user accepted this command. You may call run_tests."
+    assert context.test_command == ["npm", "test"]
+    assert context.accepted_test_note == "The accepted test command is: npm test"
+
+
+def test_rejecting_a_command_leaves_it_unset(tmp_path: Path) -> None:
+    context = _context(_mini_repo(tmp_path), tmp_path)
+    text = decide_test_command(context, "npm test", "n")
+    assert "rejected" in text
+    assert context.test_command is None
+    assert context.accepted_test_note is None
+
+
+def test_relative_program_path_is_resolved_under_the_original_folder(
+    tmp_path: Path,
+) -> None:
+    source = _mini_repo(tmp_path)
+    program = source / ".venv" / "bin" / "python"
+    program.parent.mkdir(parents=True)
+    program.write_text("#!/bin/sh\n")
+    context = _context(source, tmp_path)
+    decide_test_command(context, ".venv/bin/python -m pytest -q", "y")
+    assert context.test_command == [
+        str(program.resolve()),
+        "-m",
+        "pytest",
+        "-q",
+    ]
+
+
+def test_missing_program_is_not_stored(tmp_path: Path) -> None:
+    context = _context(_mini_repo(tmp_path), tmp_path)
+    text = decide_test_command(context, ".venv/bin/python -m pytest", "y")
+    assert text == "Test program not found: .venv/bin/python"
+    assert context.test_command is None
+
+
+def test_resolve_test_command_rejects_an_empty_command(tmp_path: Path) -> None:
+    assert resolve_test_command(tmp_path, "   ") == "The test command is empty."

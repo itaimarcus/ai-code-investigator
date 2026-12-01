@@ -9,13 +9,13 @@ from investigator.agent import (
     build_repairer,
     specialist_report_text,
 )
+from investigator.cli import choose_agent
 from investigator.report import (
     FileReference,
     InvestigationReport,
     RepairReport,
     RunCounts,
 )
-from main import choose_agent
 
 MODEL = "test-model"
 
@@ -86,6 +86,7 @@ def test_repairer_tools() -> None:
     repairer = build_repairer(MODEL)
     assert _tool_names(repairer) == [
         "read_file",
+        "propose_test_command",
         "run_tests",
         "replace_in_file",
     ]
@@ -105,7 +106,7 @@ def test_lead_tools_are_the_two_specialists() -> None:
     ]
 
 
-def test_single_agent_has_five_repo_tools() -> None:
+def test_single_agent_tools() -> None:
     agent = choose_agent(MODEL, single=True)
     assert agent.name == "Code Investigator"
     assert _tool_names(agent) == _tool_names(build_agent(MODEL))
@@ -113,6 +114,7 @@ def test_single_agent_has_five_repo_tools() -> None:
         "list_files",
         "read_file",
         "search_code",
+        "propose_test_command",
         "run_tests",
         "replace_in_file",
     ]
