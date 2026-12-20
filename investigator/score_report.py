@@ -15,6 +15,7 @@ class CiteCheck:
 class AnswerKey:
     question: str
     must_cite: list[CiteCheck]
+    expected_facts: list[str]
 
 
 @dataclass(frozen=True)
@@ -27,7 +28,11 @@ def _key_from_item(item: dict) -> AnswerKey:
     checks = [
         CiteCheck(path=row["path"], line=row.get("line")) for row in item["must_cite"]
     ]
-    return AnswerKey(question=item["question"], must_cite=checks)
+    return AnswerKey(
+        question=item["question"],
+        must_cite=checks,
+        expected_facts=list(item["expected_facts"]),
+    )
 
 
 def load_answer_keys(path: Path) -> list[AnswerKey]:

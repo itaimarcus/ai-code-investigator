@@ -130,7 +130,7 @@ flowchart TD
 | `list_files` | Relative paths of files git does not ignore. |
 | `read_file` | Numbered lines, optional 1-based range, at most 400 lines per call. |
 | `search_code` | Literal, case-sensitive search. At most 5 matches per file and 50 total. |
-| `propose_test_command` | Asks you `y` or `n` before any test command is stored. It does not run the command. |
+| `propose_test_command` | The agent proposes the command text. There is no `--test-cmd` flag and no default command. Python shows the text and waits for `y` or `n` before any program starts. |
 | `run_tests` | Runs the accepted command in the working copy. Timeout 30 seconds. A failing suite comes back as text. With no accepted command, it runs nothing. |
 | `replace_in_file` | Replaces one exact snippet in an existing file on the working copy. Zero matches, or more than one, returns an error and does not write. |
 
@@ -164,7 +164,7 @@ The edit tool writes only to the working copy. Python copies files onto the orig
 Other limits of the current program:
 
 - Files the project does not ignore in `.gitignore` are visible to the model. A project that does not ignore its own `.env` would send that file if it is read. The list is taken once, when the program starts. A file created while it is running appears after a restart.
-- Tests do not run until you accept a command. The agent looks for that command in the project and asks `y` or `n`. Python does not install the project's dependencies.
+- Tests do not run until you accept a command. The agent looks for that command in the project. Python shows the exact command and waits for `y` or `n`, because running it executes the project's code on your machine. Reading a file and editing the working copy do not. There is no `--test-cmd` flag. Python does not install the project's dependencies.
 - Only the investigator is unable to edit. The lead can still call the repairer, and `--single` has the edit tool.
 - The printed answer is plain text. Citations are requested, not checked.
 - The conversation ends when the process exits.
