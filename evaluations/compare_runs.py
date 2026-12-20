@@ -11,11 +11,31 @@ def load_result(path: Path) -> dict:
     return json.loads(path.read_text(encoding="utf-8"))
 
 
+def architecture_of(run: dict) -> str | None:
+    if run.get("architecture"):
+        return run["architecture"]
+    name = run.get("agent")
+    if name == "Lead":
+        return "lead"
+    if name == "Code Investigator":
+        return "single"
+    if name == "Investigator":
+        return "investigator"
+    return None
+
+
 def citation_requirements(case: dict) -> tuple:
     checks = []
     for row in case.get("expected_citations", []):
         checks.append((row.get("path"), row.get("line")))
     return tuple(sorted(checks))
+
+
+def expected_facts_tuple(case: dict) -> tuple | None:
+    facts = case.get("expected_facts")
+    if facts is None:
+        return None
+    return tuple(facts)
 
 
 def questions_by_text(run: dict) -> dict[str, dict]:
@@ -49,6 +69,14 @@ def comparability_problems(first: dict, second: dict) -> list[str]:
         right = citation_requirements(second_cases[question])
         if left != right:
             problems.append(f"Expected citations differ for: {question}")
+        left_facts = expected_facts_tuple(first_cases[question])
+        right_facts = expected_facts_tuple(second_cases[question])
+        if (
+            left_facts is not None
+            and right_facts is not None
+            and left_facts != right_facts
+        ):
+            problems.append(f"Expected facts differ for: {question}")
     return problems
 
 
@@ -73,15 +101,82 @@ def sum_cost(run: dict) -> float | None:
     return total
 
 
-def pass_rate(run: dict) -> float | None:
+def has_citation_evaluation(run: dict) -> bool:
+    return any(case.get("evaluation") is not None for case in run.get("cases", []))
+
+
+def citation_pass_rate(run: dict) -> float | None:
     summary = run.get("summary") or {}
-    if "pass_rate" in summary:
-        return summary["pass_rate"]
-    cases = summary.get("cases")
-    passed = summary.get("passed")
-    if cases:
-        return passed / cases
+    if summary.get("citation_pass_rate") is not None:
+        return summary["citation_pass_rate"]
+    if has_citation_evaluation(run):
+        return summary.get("pass_rate")
     return None
+
+
+def answer_pass_rate(run: dict) -> float | None:
+    summary = run.get("summary") or {}
+    if "answer_pass_rate" in summary:
+        return summary["answer_pass_rate"]
+    return None
+
+
+def citation_passed_count(run: dict) -> int | None:
+    summary = run.get("summary") or {}
+    if summary.get("passed") is not None:
+        return summary["passed"]
+    if not has_citation_evaluation(run):
+        return None
+    return sum(
+        1
+        for case in run.get("cases", [])
+        if (case.get("evaluation") or {}).get("passed")
+    )
+
+
+def citation_failed_count(run: dict) -> int | None:
+    summary = run.get("summary") or {}
+    if summary.get("failed") is not None:
+        return summary["failed"]
+    passed = citation_passed_count(run)
+    if passed is None:
+        return None
+    return summary.get("cases", len(run.get("cases", []))) - passed
+
+
+def answer_passed_count(run: dict) -> int | None:
+    summary = run.get("summary") or {}
+    if summary.get("answer_passed") is not None:
+        return summary["answer_passed"]
+    if not any(case.get("answer_evaluation") for case in run.get("cases", [])):
+        return None
+    return sum(
+        1
+        for case in run.get("cases", [])
+        if (case.get("answer_evaluation") or {}).get("passed")
+    )
+
+
+def answer_failed_count(run: dict) -> int | None:
+    passed = answer_passed_count(run)
+    if passed is None:
+        return None
+    total = (run.get("summary") or {}).get("cases", len(run.get("cases", [])))
+    return total - passed
+
+
+def citation_case_result(case: dict) -> bool | None:
+    evaluation = case.get("evaluation")
+    if evaluation is None:
+        return None
+    return evaluation.get("passed")
+
+
+def answer_case_result(case: dict) -> bool | None:
+    evaluation = case.get("answer_evaluation")
+    if evaluation is None:
+        return None
+    return evaluation.get("passed")
 
 
 def format_value(value: object, kind: str) -> str:
@@ -166,7 +261,9 @@ def print_config_block(title: str, path: Path, run: dict) -> None:
     print(title)
     print(f"  file: {path}")
     print(f"  timestamp: {run.get('timestamp', 'n/a')}")
+    print(f"  architecture: {architecture_of(run) or 'n/a'}")
     print(f"  model: {run.get('model', 'n/a')}")
+    print(f"  judge_model: {run.get('judge_model', 'n/a')}")
     print(f"  agent: {run.get('agent', 'n/a')}")
     print(f"  dataset: {run.get('dataset', 'n/a')}")
 
@@ -185,9 +282,13 @@ def aggregate_values(run: dict) -> dict[str, float | None]:
     summary = run.get("summary") or {}
     return {
         "cases": summary.get("cases", len(run.get("cases", []))),
-        "passed": summary.get("passed"),
-        "failed": summary.get("failed"),
-        "pass_rate": pass_rate(run),
+        "citation_passed": citation_passed_count(run),
+        "citation_failed": citation_failed_count(run),
+        "citation_pass_rate": citation_pass_rate(run),
+        "answer_passed": answer_passed_count(run),
+        "answer_failed": answer_failed_count(run),
+        "answer_pass_rate": answer_pass_rate(run),
+        "combined_pass_rate": summary.get("combined_pass_rate"),
         "requests": sum_metric(run, "requests"),
         "tool_calls": sum_metric(run, "tool_calls"),
         "input_tokens": sum_metric(run, "input_tokens"),
@@ -197,29 +298,46 @@ def aggregate_values(run: dict) -> dict[str, float | None]:
     }
 
 
-def print_aggregates(first: dict, second: dict, *, show_diff: bool) -> None:
+def metric_specs(*, include_tool_calls: bool) -> list[tuple[str, str]]:
+    specs = [
+        ("cases", "count"),
+        ("citation_passed", "count"),
+        ("citation_failed", "count"),
+        ("citation_pass_rate", "rate"),
+        ("answer_passed", "count"),
+        ("answer_failed", "count"),
+        ("answer_pass_rate", "rate"),
+        ("combined_pass_rate", "rate"),
+        ("requests", "count"),
+    ]
+    if include_tool_calls:
+        specs.append(("tool_calls", "count"))
+    specs.extend(
+        [
+            ("input_tokens", "count"),
+            ("output_tokens", "count"),
+            ("latency", "latency"),
+            ("cost", "cost"),
+        ]
+    )
+    return specs
+
+
+def print_aggregates(
+    first: dict, second: dict, *, show_diff: bool, include_tool_calls: bool
+) -> None:
     print("Aggregate")
     print_header(show_diff)
     left = aggregate_values(first)
     right = aggregate_values(second)
-    specs = [
-        ("cases", "count"),
-        ("passed", "count"),
-        ("failed", "count"),
-        ("pass_rate", "rate"),
-        ("requests", "count"),
-        ("tool_calls", "count"),
-        ("input_tokens", "count"),
-        ("output_tokens", "count"),
-        ("latency", "latency"),
-        ("cost", "cost"),
-    ]
-    for key, kind in specs:
+    for key, kind in metric_specs(include_tool_calls=include_tool_calls):
         print_row(key, left[key], right[key], kind, show_diff=show_diff)
     print()
 
 
-def print_cases(first: dict, second: dict, *, show_diff: bool) -> None:
+def print_cases(
+    first: dict, second: dict, *, show_diff: bool, include_tool_calls: bool
+) -> None:
     first_cases = questions_by_text(first)
     second_cases = questions_by_text(second)
     questions = list(first_cases)
@@ -231,9 +349,16 @@ def print_cases(first: dict, second: dict, *, show_diff: bool) -> None:
         print(f"Case: {question}")
         print_header(show_diff)
         print_row(
-            "result",
-            left.get("evaluation", {}).get("passed"),
-            right.get("evaluation", {}).get("passed"),
+            "citation",
+            citation_case_result(left),
+            citation_case_result(right),
+            "bool",
+            show_diff=False,
+        )
+        print_row(
+            "answer",
+            answer_case_result(left),
+            answer_case_result(right),
             "bool",
             show_diff=False,
         )
@@ -241,12 +366,13 @@ def print_cases(first: dict, second: dict, *, show_diff: bool) -> None:
         right_metrics = case_metrics(right)
         specs = [
             ("requests", "count"),
-            ("tool_calls", "count"),
             ("input_tokens", "count"),
             ("output_tokens", "count"),
             ("latency", "latency"),
             ("cost", "cost"),
         ]
+        if include_tool_calls:
+            specs.insert(1, ("tool_calls", "count"))
         metric_names = {
             "latency": "latency_seconds",
             "cost": "estimated_cost_usd",
@@ -260,12 +386,18 @@ def print_cases(first: dict, second: dict, *, show_diff: bool) -> None:
                 kind,
                 show_diff=show_diff,
             )
-        left_failed = left.get("evaluation", {}).get("failed") or []
-        right_failed = right.get("evaluation", {}).get("failed") or []
+        left_failed = (left.get("evaluation") or {}).get("failed") or []
+        right_failed = (right.get("evaluation") or {}).get("failed") or []
         if left_failed:
-            print(f"  first failed: {'; '.join(left_failed)}")
+            print(f"  first citation failed: {'; '.join(left_failed)}")
         if right_failed:
-            print(f"  second failed: {'; '.join(right_failed)}")
+            print(f"  second citation failed: {'; '.join(right_failed)}")
+        left_reason = (left.get("answer_evaluation") or {}).get("reason")
+        right_reason = (right.get("answer_evaluation") or {}).get("reason")
+        if left_reason:
+            print(f"  first answer reason: {left_reason}")
+        if right_reason:
+            print(f"  second answer reason: {right_reason}")
         print()
 
 
@@ -279,6 +411,7 @@ def main() -> None:
 
     first = load_result(args.first)
     second = load_result(args.second)
+    include_tool_calls = architecture_of(first) == architecture_of(second)
 
     print_config(args.first, first, args.second, second)
 
@@ -291,9 +424,19 @@ def main() -> None:
             print(f"- {problem}")
         print()
 
-    print_aggregates(first, second, show_diff=comparable)
+    print_aggregates(
+        first,
+        second,
+        show_diff=comparable,
+        include_tool_calls=include_tool_calls,
+    )
     if comparable:
-        print_cases(first, second, show_diff=True)
+        print_cases(
+            first,
+            second,
+            show_diff=True,
+            include_tool_calls=include_tool_calls,
+        )
 
 
 if __name__ == "__main__":

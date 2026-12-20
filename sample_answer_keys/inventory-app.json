@@ -3,16 +3,108 @@
     {
       "question": "Where is the Product class defined, and which files reference it?",
       "must_cite": [
-        {"path": "inventory/products.py", "line": 5},
-        {"path": "inventory/pricing.py"},
-        {"path": "inventory/orders.py"}
+        {
+          "path": "inventory/products.py",
+          "line": 5
+        },
+        {
+          "path": "inventory/pricing.py"
+        },
+        {
+          "path": "inventory/orders.py"
+        },
+        {
+          "path": "tests/test_pricing.py"
+        }
+      ],
+      "expected_facts": [
+        "The Product class is defined in inventory/products.py.",
+        "inventory/pricing.py references Product.",
+        "inventory/orders.py references Product.",
+        "tests/test_pricing.py references Product."
       ]
     },
     {
       "question": "What discount do bulk orders get, and where is it applied?",
       "must_cite": [
-        {"path": "inventory/pricing.py", "line": 4},
-        {"path": "inventory/orders.py"}
+        {
+          "path": "inventory/pricing.py",
+          "line": 4
+        },
+        {
+          "path": "inventory/orders.py"
+        }
+      ],
+      "expected_facts": [
+        "Bulk orders receive a 10% discount.",
+        "The implementation applies that discount when quantity is greater than 20.",
+        "The discount is applied in calculate_total.",
+        "place_order uses calculate_total for the order total."
+      ]
+    },
+    {
+      "question": "How does placing an order work, from reducing stock to the value that is returned?",
+      "must_cite": [
+        {
+          "path": "inventory/orders.py",
+          "line": 15
+        },
+        {
+          "path": "inventory/stock.py"
+        }
+      ],
+      "expected_facts": [
+        "place_order in inventory/orders.py places an order.",
+        "It removes the ordered quantity from stock before calculating the price.",
+        "It then calls calculate_total and returns an Order with the product, quantity, and total."
+      ]
+    },
+    {
+      "question": "What happens when an order requests more units than are in stock?",
+      "must_cite": [
+        {
+          "path": "inventory/orders.py",
+          "line": 16
+        },
+        {
+          "path": "inventory/stock.py",
+          "line": 21
+        }
+      ],
+      "expected_facts": [
+        "place_order reduces stock by calling stock.remove.",
+        "If the requested quantity is greater than the available quantity, remove raises OutOfStockError."
+      ]
+    },
+    {
+      "question": "What happens if the quantity is zero or negative when adding or removing stock?",
+      "must_cite": [
+        {
+          "path": "inventory/stock.py",
+          "line": 13
+        },
+        {
+          "path": "inventory/stock.py",
+          "line": 18
+        }
+      ],
+      "expected_facts": [
+        "Stock.add rejects a quantity that is zero or negative.",
+        "Stock.remove rejects a quantity that is zero or negative.",
+        "Both raise ValueError."
+      ]
+    },
+    {
+      "question": "Is inventory data persisted in a database?",
+      "must_cite": [
+        {
+          "path": "inventory/stock.py",
+          "line": 7
+        }
+      ],
+      "expected_facts": [
+        "Stock keeps quantities in an in-memory dictionary.",
+        "The sample does not persist inventory in a database."
       ]
     }
   ]
